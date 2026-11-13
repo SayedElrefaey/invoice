@@ -643,6 +643,7 @@ function openGamForm(){
       <div class="field">
         <label>دورية الدفع</label>
         <select id="gInterval">
+          <option value="0">أسبوعي (كل 7 أيام)</option>
           <option value="1">شهري (كل شهر)</option>
           <option value="3">كل 3 شهور</option>
           <option value="6">كل 6 شهور</option>
@@ -655,7 +656,7 @@ function openGamForm(){
         </div>
       </div>
       <div class="field"><label>الترتيب في القائمة (رقم - اختياري)</label><input id="gSort" type="number" value="${nextSortOrder('gam3eya', activeSectionId)}"></div>
-      <div class="field" id="gMyTurnField" style="display:${sec.has_turns==1?'':'none'};"><label>أدوارك (أرقام الشهور مفصولة بفاصلة - اختياري)</label><input id="gMyTurn" placeholder="مثال: 3, 7, 10"></div>
+      <div class="field" id="gMyTurnField" style="display:${sec.has_turns==1?'':'none'};"><label>أدوارك (أرقام الأقساط مفصولة بفاصلة - اختياري)</label><input id="gMyTurn" placeholder="مثال: 3, 7, 10"></div>
       <div class="error-msg" id="gErr"></div>
       <div class="sheet-actions">
         <button class="ghost" onclick="closeModal()">إلغاء</button>
@@ -710,14 +711,14 @@ function openMyTurnForm(gam3eyaId){
   const checkboxes = Array.from({length: g.months}, (_, i) => i + 1).map(m => `
     <label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--paper-2);font-size:14px;">
       <input type="checkbox" class="turn-check" value="${m}" ${g.my_turns.includes(m) ? 'checked' : ''}>
-      شهر ${m}
+      قسط ${m}
     </label>
   `).join('');
   document.getElementById('modalRoot').innerHTML = `
   <div class="overlay" onclick="if(event.target===this) closeModal()">
     <div class="sheet">
       <h3>تحديد أدوارك</h3>
-      <p style="font-size:12px;color:#6b6248;margin-bottom:8px;">اختار كل الشهور اللي هي دورك في الجمعية دي (تقدر تختار أكتر من واحد)</p>
+      <p style="font-size:12px;color:#6b6248;margin-bottom:8px;">اختار الأقساط اللي هي دورك في الجمعية دي (تقدر تختار أكتر من واحد)</p>
       <div style="max-height:280px;overflow-y:auto;">${checkboxes}</div>
       <div class="error-msg" id="turnErr"></div>
       <div class="sheet-actions">
@@ -931,7 +932,7 @@ function openGamInvoice(gid){
   const g = state.gam3eyas.find(x=>x.id===gid);
   const total = g.schedule.reduce((a,s)=>a+Number(s.amount),0);
   const paid = g.schedule.filter(s=>Number(s.paid)===1).reduce((a,s)=>a+Number(s.amount),0);
-  const rows = g.schedule.map(s=>`<tr><td>شهر ${s.month_idx} - ${formatDate(new Date(s.due_date))}</td><td>${fmt(s.amount)} ${CUR[g.currency]}</td><td>${Number(s.paid)===1?'مدفوع':'غير مدفوع'}</td></tr>`).join('');
+  const rows = g.schedule.map(s=>`<tr><td>قسط ${s.month_idx} - ${formatDate(new Date(s.due_date))}</td><td>${fmt(s.amount)} ${CUR[g.currency]}</td><td>${Number(s.paid)===1?'مدفوع':'غير مدفوع'}</td></tr>`).join('');
   const invHtml = `
     <h4>فاتورة جمعية</h4>
     <p class="inv-sub">${esc(g.name)}</p>
