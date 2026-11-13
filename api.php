@@ -107,8 +107,9 @@ switch ($endpoint) {
             $name     = trim($input['name'] ?? '');
             $start    = $input['startDate'] ?? '';
             $months   = intval($input['months'] ?? 0);
+            // 0 = weekly (every 7 days); 1/3/6 keep existing monthly schedules.
             $interval = intval($input['intervalMonths'] ?? 1);
-            if (!in_array($interval, [1, 3, 6])) $interval = 1;
+            if (!in_array($interval, [0, 1, 3, 6], true)) $interval = 1;
             $amount   = floatval($input['monthlyAmount'] ?? 0);
             $currency = in_array($input['currency'] ?? '', ['EGP','USD']) ? $input['currency'] : 'EGP';
             $myTurns  = is_array($input['myTurnMonths'] ?? null) ? array_values(array_unique(array_map('intval', $input['myTurnMonths']))) : [];
@@ -126,17 +127,26 @@ switch ($endpoint) {
 
             $ins = $pdo->prepare("INSERT INTO gam3eya_schedule (gam3eya_id, month_idx, due_date, amount, paid) VALUES (?,?,?,?,0)");
             $startDT = new DateTime($start);
-            $day = (int)$startDT->format('d');
-            $baseYear = (int)$startDT->format('Y');
-            $baseMonth = (int)$startDT->format('m');
-            for ($i = 0; $i < $months; $i++) {
-                $targetMonthTotal = $baseMonth + ($i * $interval);
-                $y = $baseYear + intdiv($targetMonthTotal - 1, 12);
-                $m = (($targetMonthTotal - 1) % 12) + 1;
-                $lastDay = (int)date('t', mktime(0, 0, 0, $m, 1, $y));
-                $d = min($day, $lastDay);
-                $dateStr = sprintf('%04d-%02d-%02d', $y, $m, $d);
-                $ins->execute([$gid, $i + 1, $dateStr, $amount]);
+            if ($interval === 0) {
+                // Weekly installments are spaced exactly seven days apart.
+                for ($i = 0; $i < $months; $i++) {
+                    $due = clone $startDT;
+                    $due->modify('+' . ($i * 7) . ' days');
+                    $ins->execute([$gid, $i + 1, $due->format('Y-m-d'), $amount]);
+                }
+            } else {
+                $day = (int)$startDT->format('d');
+                $baseYear = (int)$startDT->format('Y');
+                $baseMonth = (int)$startDT->format('m');
+                for ($i = 0; $i < $months; $i++) {
+                    $targetMonthTotal = $baseMonth + ($i * $interval);
+                    $y = $baseYear + intdiv($targetMonthTotal - 1, 12);
+                    $m = (($targetMonthTotal - 1) % 12) + 1;
+                    $lastDay = (int)date('t', mktime(0, 0, 0, $m, 1, $y));
+                    $d = min($day, $lastDay);
+                    $dateStr = sprintf('%04d-%02d-%02d', $y, $m, $d);
+                    $ins->execute([$gid, $i + 1, $dateStr, $amount]);
+                }
             }
             if ($myTurns) {
                 $turnIns = $pdo->prepare("INSERT INTO gam3eya_turns (gam3eya_id, month_idx) VALUES (?,?)");
