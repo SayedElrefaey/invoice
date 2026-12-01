@@ -1009,8 +1009,7 @@ async function shareInvoiceWhatsApp(title, total, currency, phone){
     if(!nativeFileShare) whatsappTab = window.open('about:blank', '_blank');
 
     if(typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة إنشاء PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
-    const safeTitle = String(title||'حساب').replace(/[^a-zA-Z0-9\u0600-\u06FF _-]/g,'-');
-    const filename = 'فاتورة-' + safeTitle + '.pdf';
+    const filename = 'invoice-' + Date.now() + '.pdf';
     const pdfBlob = await html2pdf().set({
       margin: [8, 8, 8, 8],
       filename: filename,
