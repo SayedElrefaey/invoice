@@ -266,6 +266,7 @@ requireLoginPage();
 <div id="modalRoot"></div>
 <div id="printArea" style="display:none;"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
 const API = 'api.php';
 const CUR = { EGP: 'ج.م', USD: '$' };
@@ -987,20 +988,63 @@ function openIndInvoice(pid){
   showInvoiceModal(invHtml, p.phone, p.name, finalBalance, p.currency);
 }
 
+async function shareInvoiceWhatsApp(title, total, currency, phone){
+  const button = document.getElementById('shareInvoiceBtn');
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'جاري تجهيز PDF...';
+  try{
+    if(typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة إنشاء PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+    const source = document.querySelector('#printArea .invoice');
+    const filename = `فاتورة-${String(title||'حساب').replace(/[\\\\/:*?"<>|]/g,'-')}.pdf`;
+    const pdfBlob = await html2pdf().set({
+      margin: [8, 8, 8, 8],
+      filename,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
+      pagebreak: { mode: ['css', 'legacy'] }
+    }).from(source).outputPdf('blob');
+    const message = `فاتورة ${title}${total!==undefined?` - الإجمالي: ${fmt(total)} ${CUR[currency]||''}`:''}`;
+    const file = new File([pdfBlob], filename, {type:'application/pdf'});
+    if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:message, text:message});
+      return;
+    }
+    const url = URL.createObjectURL(pdfBlob);
+    const downloadLink = document.createElement('a');
+    downloadLink.href = url;
+    downloadLink.download = filename;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 60000);
+    const cleanPhone = (phone||'').replace(/[^0-9]/g,'');
+    const waUrl = cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message+'\\nتم إرفاق الفاتورة بصيغة PDF.')}`
+      : `https://wa.me/?text=${encodeURIComponent(message+'\\nأرفق ملف الفاتورة الذي تم تنزيله.')}`;
+    window.open(waUrl, '_blank', 'noopener');
+    alert('تم تنزيل الفاتورة PDF. أرفق الملف الذي تم تنزيله في محادثة واتساب.');
+  }catch(e){
+    if(e.name !== 'AbortError') alert(e.message || 'تعذر مشاركة الفاتورة');
+  }finally{
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 function showInvoiceModal(invHtml, phone, title, total, currency){
   document.getElementById('printArea').innerHTML = `<div class="invoice">${invHtml}</div>`;
-  const waMsg = encodeURIComponent(`فاتورة ${title}${total!==undefined?` - الإجمالي: ${fmt(total)} ${CUR[currency]}`:''}\nمرفق تفاصيل الحساب.`);
   const cleanPhone = (phone||'').replace(/[^0-9]/g,'');
-  const waLink = cleanPhone ? `https://wa.me/${cleanPhone}?text=${waMsg}` : `https://wa.me/?text=${waMsg}`;
   document.getElementById('modalRoot').innerHTML = `
   <div class="overlay" onclick="if(event.target===this) closeModal()">
     <div class="sheet invoice-wrap">
       <h3>معاينة الفاتورة</h3>
       <div class="invoice">${invHtml}</div>
-      <p style="font-size:12px;color:#6b6248;margin-bottom:10px;">اضغط "طباعة / حفظ PDF" أولاً لحفظ الفاتورة، ثم أرسلها عبر واتساب وأرفقها يدويًا.</p>
+      <p style="font-size:12px;color:#6b6248;margin-bottom:10px;">اضغط «إرسال واتساب PDF» لمشاركة الفاتورة كمرفق. على الأجهزة التي لا تدعم مشاركة الملفات سيتم تنزيلها أولاً.</p>
       <div class="sheet-actions">
         <button class="ghost" onclick="window.print()">طباعة / حفظ PDF</button>
-        <a href="${waLink}" target="_blank" style="flex:1;"><button class="primary" style="width:100%;">إرسال واتساب</button></a>
+        <button class="primary" id="shareInvoiceBtn" onclick="shareInvoiceWhatsApp(${JSON.stringify(title)}, ${total===undefined?'undefined':Number(total)}, ${JSON.stringify(currency||'')}, ${JSON.stringify(cleanPhone)})">إرسال واتساب PDF</button>
       </div>
       <div class="sheet-actions">
         <button class="ghost" onclick="closeModal()" style="width:100%;">إغلاق</button>
