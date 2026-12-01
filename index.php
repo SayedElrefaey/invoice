@@ -1009,7 +1009,8 @@ async function shareInvoiceWhatsApp(title, total, currency, phone){
     if(!nativeFileShare) whatsappTab = window.open('about:blank', '_blank');
 
     if(typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة إنشاء PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
-    const filename = 'فاتورة-' + String(title||'حساب').replace(/[\\\\/:*?"<>|]/g,'-') + '.pdf';
+    const safeTitle = String(title||'حساب').replace(/[^a-zA-Z0-9\u0600-\u06FF _-]/g,'-');
+    const filename = 'فاتورة-' + safeTitle + '.pdf';
     const pdfBlob = await html2pdf().set({
       margin: [8, 8, 8, 8],
       filename: filename,
@@ -1045,7 +1046,7 @@ async function shareInvoiceWhatsApp(title, total, currency, phone){
     setTimeout(()=>URL.revokeObjectURL(url), 60000);
 
     const cleanPhone = (phone||'').replace(/[^0-9]/g,'');
-    const waText = message + '\\nتم تنزيل الفاتورة PDF. أرفق الملف في المحادثة.';
+    const waText = message + '\nتم تنزيل الفاتورة PDF. أرفق الملف في المحادثة.';
     const waUrl = cleanPhone
       ? 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(waText)
       : 'https://wa.me/?text=' + encodeURIComponent(waText);
