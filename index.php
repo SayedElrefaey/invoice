@@ -1080,43 +1080,41 @@ function showInvoiceModal(invHtml, phone, title, total, currency){
     </div>
   </div>`;
   const shareButton = document.getElementById('shareInvoiceBtn');
+  const source = document.querySelector('#modalRoot .invoice-wrap .invoice');
   let preparedFile = null;
+  let preparing = false;
+
+  const prepareFile = () => {
+    if(preparing || preparedFile) return;
+    preparing = true;
+    shareButton.disabled = true;
+    shareButton.textContent = 'جاري تجهيز PDF...';
+    buildInvoiceShareFile(source, title).then(file => {
+      preparedFile = file;
+      preparing = false;
+      if(shareButton.isConnected){
+        shareButton.disabled = false;
+        shareButton.textContent = 'إرسال واتساب PDF';
+      }
+    }).catch(error => {
+      preparing = false;
+      if(shareButton.isConnected){
+        shareButton.disabled = false;
+        shareButton.textContent = 'إعادة تجهيز PDF';
+      }
+      alert(error.message || 'تعذر تجهيز الفاتورة');
+    });
+  };
 
   shareButton.addEventListener('click', () => {
+    if(!preparedFile){
+      prepareFile();
+      return;
+    }
     shareInvoiceWhatsApp(preparedFile, title, total, currency || '', cleanPhone);
   });
 
-  const source = document.querySelector('#modalRoot .invoice-wrap .invoice');
-  buildInvoiceShareFile(source, title).then(file => {
-    preparedFile = file;
-    if(shareButton.isConnected){
-      shareButton.disabled = false;
-      shareButton.textContent = 'إرسال واتساب PDF';
-    }
-  }).catch(error => {
-    if(shareButton.isConnected){
-      shareButton.disabled = false;
-      shareButton.textContent = 'تعذر التجهيز - إعادة المحاولة';
-      shareButton.onclick = () => {
-        shareButton.disabled = true;
-        shareButton.textContent = 'جاري تجهيز PDF...';
-        buildInvoiceShareFile(source, title).then(file => {
-          preparedFile = file;
-          if(shareButton.isConnected){
-            shareButton.disabled = false;
-            shareButton.textContent = 'إرسال واتساب PDF';
-          }
-        }).catch(e => {
-          if(shareButton.isConnected){
-            shareButton.disabled = false;
-            shareButton.textContent = 'تعذر التجهيز - إعادة المحاولة';
-          }
-          alert(e.message || 'تعذر تجهيز الفاتورة');
-        });
-      };
-    }
-    alert(error.message || 'تعذر تجهيز الفاتورة');
-  });
+  prepareFile();
 }
 
 loadState();
