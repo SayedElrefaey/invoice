@@ -988,82 +988,78 @@ function openIndInvoice(pid){
   showInvoiceModal(invHtml, p.phone, p.name, finalBalance, p.currency);
 }
 
-async function shareInvoiceWhatsApp(title, total, currency, phone){
+function buildInvoiceShareFile(source, title){
+  if(typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة إنشاء PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+  const safeTitle = String(title || 'حساب')
+    .normalize('NFC')
+    .replace(/[\\\\/:*?"<>|]/g, '-')
+    .trim();
+  const filename = 'فاتورة ' + safeTitle + '.pdf';
+  return html2pdf().set({
+    margin: [8, 8, 8, 8],
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
+    pagebreak: { mode: ['css', 'legacy'] }
+  }).from(source).outputPdf('blob').then(blob =>
+    new File([blob], filename, {type:'application/pdf'})
+  );
+}
+
+function shareInvoiceWhatsApp(file, title, total, currency, phone){
   const button = document.getElementById('shareInvoiceBtn');
-  if(!button) return;
-  const originalText = button.textContent;
-  button.disabled = true;
-  button.textContent = 'جاري تجهيز PDF...';
-  let whatsappTab = null;
-  try{
-    const source = document.querySelector('#modalRoot .invoice-wrap .invoice');
-    if(!source) throw new Error('تعذر العثور على معاينة الفاتورة.');
-
-    let nativeFileShare = false;
-    try{
-      nativeFileShare = typeof navigator.share === 'function'
-        && typeof navigator.canShare === 'function'
-        && navigator.canShare({files:[new File([''], 'share-test.pdf', {type:'application/pdf'})]});
-    }catch(_){}
-
-    if(!nativeFileShare) whatsappTab = window.open('about:blank', '_blank');
-
-    if(typeof html2pdf === 'undefined') throw new Error('تعذر تحميل أداة إنشاء PDF. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
-    const filename = 'invoice-' + Date.now() + '.pdf';
-    const pdfBlob = await html2pdf().set({
-      margin: [8, 8, 8, 8],
-      filename: filename,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-      pagebreak: { mode: ['css', 'legacy'] }
-    }).from(source).outputPdf('blob');
-
-    const message = 'فاتورة ' + title + (total!==undefined ? ' - الإجمالي: ' + fmt(total) + ' ' + (CUR[currency]||'') : '');
-    const file = new File([pdfBlob], filename, {type:'application/pdf'});
-
-    if(nativeFileShare && navigator.canShare({files:[file]})){
-      try{
-        await navigator.share({files:[file], title:message, text:message});
-        if(whatsappTab && !whatsappTab.closed) whatsappTab.close();
-        return;
-      }catch(shareError){
-        if(shareError.name === 'AbortError'){
-          if(whatsappTab && !whatsappTab.closed) whatsappTab.close();
-          return;
-        }
-      }
-    }
-
-    const url = URL.createObjectURL(pdfBlob);
-    const downloadLink = document.createElement('a');
-    downloadLink.href = url;
-    downloadLink.download = filename;
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-    downloadLink.remove();
-    setTimeout(()=>URL.revokeObjectURL(url), 60000);
-
-    const cleanPhone = (phone||'').replace(/[^0-9]/g,'');
-    const waText = message + '\nتم تنزيل الفاتورة PDF. أرفق الملف في المحادثة.';
-    const waUrl = cleanPhone
-      ? 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(waText)
-      : 'https://wa.me/?text=' + encodeURIComponent(waText);
-
-    if(whatsappTab && !whatsappTab.closed){
-      whatsappTab.location.href = waUrl;
-    }else{
-      window.location.assign(waUrl);
-    }
-  }catch(e){
-    if(whatsappTab && !whatsappTab.closed) whatsappTab.close();
-    if(e.name !== 'AbortError') alert(e.message || 'تعذر مشاركة الفاتورة');
-  }finally{
-    if(button.isConnected){
-      button.disabled = false;
-      button.textContent = originalText;
-    }
+  if(!file) {
+    alert('ملف الفاتورة لم يجهز بعد. انتظر حتى ينتهي التجهيز ثم حاول مرة أخرى.');
+    return;
   }
+  const originalText = button ? button.textContent : 'إرسال واتساب PDF';
+  const message = 'فاتورة ' + title + (total !== undefined
+    ? ' - الإجمالي: ' + fmt(total) + ' ' + (CUR[currency] || '')
+    : '');
+
+  // استدعاء المشاركة مباشرة من ضغطة المستخدم، بدون أي await قبل navigator.share.
+  if(typeof navigator.share === 'function' &&
+     typeof navigator.canShare === 'function' &&
+     navigator.canShare({files:[file]})){
+    let sharePromise;
+    try{
+      sharePromise = navigator.share({files:[file], title:message, text:message});
+    }catch(e){
+      alert(e.message || 'تعذرت مشاركة الفاتورة من المتصفح.');
+      return;
+    }
+    if(button){
+      button.disabled = true;
+      button.textContent = 'جاري فتح المشاركة...';
+    }
+    sharePromise.catch(e => {
+      if(e.name !== 'AbortError') alert(e.message || 'تعذرت مشاركة الفاتورة');
+    }).finally(() => {
+      if(button && button.isConnected){
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+    });
+    return;
+  }
+
+  // بديل المتصفحات التي لا تدعم مشاركة الملفات: تنزيل الملف وفتح واتساب.
+  const url = URL.createObjectURL(file);
+  const downloadLink = document.createElement('a');
+  downloadLink.href = url;
+  downloadLink.download = file.name;
+  document.body.appendChild(downloadLink);
+  downloadLink.click();
+  downloadLink.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
+
+  const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
+  const waText = message + '\\nتم تنزيل الفاتورة PDF. أرفق الملف في المحادثة.';
+  const waUrl = cleanPhone
+    ? 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(waText)
+    : 'https://wa.me/?text=' + encodeURIComponent(waText);
+  window.open(waUrl, '_blank');
+  alert('تم تنزيل الفاتورة باسم عربي. أرفق الملف الذي تم تنزيله في محادثة واتساب.');
 }
 function showInvoiceModal(invHtml, phone, title, total, currency){
   document.getElementById('printArea').innerHTML = `<div class="invoice">${invHtml}</div>`;
@@ -1073,10 +1069,10 @@ function showInvoiceModal(invHtml, phone, title, total, currency){
     <div class="sheet invoice-wrap">
       <h3>معاينة الفاتورة</h3>
       <div class="invoice">${invHtml}</div>
-      <p style="font-size:12px;color:#6b6248;margin-bottom:10px;">اضغط «إرسال واتساب PDF» لمشاركة الفاتورة كمرفق. على الأجهزة التي لا تدعم مشاركة الملفات سيتم تنزيلها أولاً.</p>
+      <p style="font-size:12px;color:#6b6248;margin-bottom:10px;">يتم تجهيز ملف PDF أولاً، وبعدها اضغط مشاركة لإرسال النص والملف معاً من قائمة المشاركة المتاحة على جهازك.</p>
       <div class="sheet-actions">
         <button class="ghost" onclick="window.print()">طباعة / حفظ PDF</button>
-        <button class="primary" id="shareInvoiceBtn">إرسال واتساب PDF</button>
+        <button class="primary" id="shareInvoiceBtn" disabled>جاري تجهيز PDF...</button>
       </div>
       <div class="sheet-actions">
         <button class="ghost" onclick="closeModal()" style="width:100%;">إغلاق</button>
@@ -1084,7 +1080,43 @@ function showInvoiceModal(invHtml, phone, title, total, currency){
     </div>
   </div>`;
   const shareButton = document.getElementById('shareInvoiceBtn');
-  shareButton.addEventListener('click', () => shareInvoiceWhatsApp(title, total, currency || '', cleanPhone));
+  let preparedFile = null;
+
+  shareButton.addEventListener('click', () => {
+    shareInvoiceWhatsApp(preparedFile, title, total, currency || '', cleanPhone);
+  });
+
+  const source = document.querySelector('#modalRoot .invoice-wrap .invoice');
+  buildInvoiceShareFile(source, title).then(file => {
+    preparedFile = file;
+    if(shareButton.isConnected){
+      shareButton.disabled = false;
+      shareButton.textContent = 'إرسال واتساب PDF';
+    }
+  }).catch(error => {
+    if(shareButton.isConnected){
+      shareButton.disabled = false;
+      shareButton.textContent = 'تعذر التجهيز - إعادة المحاولة';
+      shareButton.onclick = () => {
+        shareButton.disabled = true;
+        shareButton.textContent = 'جاري تجهيز PDF...';
+        buildInvoiceShareFile(source, title).then(file => {
+          preparedFile = file;
+          if(shareButton.isConnected){
+            shareButton.disabled = false;
+            shareButton.textContent = 'إرسال واتساب PDF';
+          }
+        }).catch(e => {
+          if(shareButton.isConnected){
+            shareButton.disabled = false;
+            shareButton.textContent = 'تعذر التجهيز - إعادة المحاولة';
+          }
+          alert(e.message || 'تعذر تجهيز الفاتورة');
+        });
+      };
+    }
+    alert(error.message || 'تعذر تجهيز الفاتورة');
+  });
 }
 
 loadState();
