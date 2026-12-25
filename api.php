@@ -163,13 +163,70 @@ switch ($endpoint) {
             respond(['ok' => true]);
         }
         if ($method === 'PUT') {
-            $id   = intval($input['id'] ?? 0);
-            $name = trim($input['name'] ?? '');
-            if (!$id || !$name) respond(['error' => 'الاسم مطلوب'], 400);
-            if (array_key_exists('sortOrder', $input)) {
-                $pdo->prepare("UPDATE gam3eyas SET name=?, sort_order=? WHERE id=?")->execute([$name, intval($input['sortOrder']), $id]);
-            } else {
-                $pdo->prepare("UPDATE gam3eyas SET name=? WHERE id=?")->execute([$name, $id]);
+            $id = intval($input['id'] ?? 0);
+            if (!$id) respond(['error' => 'بيانات الجمعية غير صحيحة'], 400);
+
+            $find = $pdo->prepare("SELECT * FROM gam3eyas WHERE id=?");
+            $find->execute([$id]);
+            $current = $find->fetch(PDO::FETCH_ASSOC);
+            if (!$current) respond(['error' => 'الجمعية غير موجودة'], 404);
+
+            $name = array_key_exists('name', $input) ? trim((string)$input['name']) : (string)$current['name'];
+            $months = array_key_exists('months', $input) ? intval($input['months']) : (int)$current['months'];
+            $amount = array_key_exists('monthlyAmount', $input) ? floatval($input['monthlyAmount']) : (float)$current['monthly_amount'];
+            $sortOrder = array_key_exists('sortOrder', $input) ? intval($input['sortOrder']) : (int)$current['sort_order'];
+            if ($name === '' || $months < 1 || $amount <= 0) respond(['error' => 'الاسم وعدد الأقساط وقيمة القسط بيانات مطلوبة وصحيحة'], 400);
+
+            $paidMaxStmt = $pdo->prepare("SELECT COALESCE(MAX(month_idx), 0) FROM gam3eya_schedule WHERE gam3eya_id=? AND paid=1");
+            $paidMaxStmt->execute([$id]);
+            $maxPaidIndex = (int)$paidMaxStmt->fetchColumn();
+            if ($months < $maxPaidIndex) {
+                respond(['error' => 'لا يمكن تقليل عدد الأقساط إلى أقل من رقم آخر قسط تم سداده (' . $maxPaidIndex . ')'], 400);
+            }
+
+            try {
+                $pdo->beginTransaction();
+                $update = $pdo->prepare("UPDATE gam3eyas SET name=?, months=?, monthly_amount=?, sort_order=? WHERE id=?");
+                $update->execute([$name, $months, $amount, $sortOrder, $id]);
+
+                // Keep paid installments as historical records; apply the new amount only to unpaid ones.
+                $pdo->prepare("UPDATE gam3eya_schedule SET amount=? WHERE gam3eya_id=? AND paid=0 AND month_idx<=?")
+                    ->execute([$amount, $id, $months]);
+
+                $oldMonths = (int)$current['months'];
+                if ($months < $oldMonths) {
+                    $pdo->prepare("DELETE FROM gam3eya_schedule WHERE gam3eya_id=? AND month_idx>? AND paid=0")
+                        ->execute([$id, $months]);
+                    $pdo->prepare("DELETE FROM gam3eya_turns WHERE gam3eya_id=? AND month_idx>?")
+                        ->execute([$id, $months]);
+                } elseif ($months > $oldMonths) {
+                    $insert = $pdo->prepare("INSERT INTO gam3eya_schedule (gam3eya_id, month_idx, due_date, amount, paid) VALUES (?,?,?,?,0)");
+                    $startDT = new DateTime($current['start_date']);
+                    $interval = (int)$current['interval_months'];
+                    for ($i = $oldMonths; $i < $months; $i++) {
+                        if ($interval === 0) {
+                            $due = clone $startDT;
+                            $due->modify('+' . ($i * 7) . ' days');
+                            $dateStr = $due->format('Y-m-d');
+                        } else {
+                            $day = (int)$startDT->format('d');
+                            $baseYear = (int)$startDT->format('Y');
+                            $baseMonth = (int)$startDT->format('m');
+                            $targetMonthTotal = $baseMonth + ($i * $interval);
+                            $year = $baseYear + intdiv($targetMonthTotal - 1, 12);
+                            $month = (($targetMonthTotal - 1) % 12) + 1;
+                            $lastDay = (int)date('t', mktime(0, 0, 0, $month, 1, $year));
+                            $dayOfMonth = min($day, $lastDay);
+                            $dateStr = sprintf('%04d-%02d-%02d', $year, $month, $dayOfMonth);
+                        }
+                        $insert->execute([$id, $i + 1, $dateStr, $amount]);
+                    }
+                }
+
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                respond(['error' => 'تعذر حفظ تعديلات الجمعية. حاول مرة أخرى.'], 500);
             }
             respond(['ok' => true]);
         }
