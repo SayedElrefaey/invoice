@@ -410,6 +410,7 @@ function renderGam(sec){
         </table>
         <div class="card-actions">
           <button class="ghost" onclick="openGamInvoice(${g.id})">فاتورة PDF</button>
+          <button class="ghost" onclick="openGamEdit(${g.id})">تعديل البيانات</button>
           <button class="danger-outline" onclick="deleteGam(${g.id})">حذف</button>
         </div>
       </div>`;
@@ -431,7 +432,7 @@ function renderGam(sec){
         </div>
         <div class="list-item-side">
           <span class="badge">${CUR[g.currency]}</span>
-          <button class="list-btn edit" onclick="event.stopPropagation();openGamRename(${g.id})">تعديل</button>
+          <button class="list-btn edit" onclick="event.stopPropagation();openGamEdit(${g.id})">تعديل</button>
           <button class="list-btn delete" onclick="event.stopPropagation();deleteGam(${g.id})">حذف</button>
           <span class="chevron">‹</span>
         </div>
@@ -742,35 +743,53 @@ async function deleteGam(id){
   await loadState();
 }
 
-function openGamRename(id){
+function openGamEdit(id){
   const g = state.gam3eyas.find(x=>x.id===id);
+  if(!g) return;
+  const paidTotal = g.schedule.filter(s=>Number(s.paid)===1).reduce((a,s)=>a+Number(s.amount),0);
+  const paidCount = g.schedule.filter(s=>Number(s.paid)===1).length;
   document.getElementById('modalRoot').innerHTML = `
   <div class="overlay" onclick="if(event.target===this) closeModal()">
     <div class="sheet">
-      <h3>تعديل اسم الجمعية</h3>
-      <div class="field"><label>اسم الجمعية</label><input id="gRenameInput" value="${esc(g.name)}"></div>
-      <div class="field"><label>الترتيب في القائمة</label><input id="gRenameSort" type="number" value="${Number(g.sort_order)||0}"></div>
-      <div class="error-msg" id="gRenameErr"></div>
+      <h3>تعديل بيانات الجمعية</h3>
+      <div class="field"><label>اسم الجمعية</label><input id="gEditName" value="${esc(g.name)}"></div>
+      <div class="field-row">
+        <div class="field"><label>عدد الأقساط</label><input id="gEditMonths" type="number" min="${Math.max(1,paidCount)}" value="${Number(g.months)}"></div>
+        <div class="field"><label>قيمة القسط</label><input id="gEditAmount" type="number" min="0.01" step="0.01" value="${Number(g.monthly_amount)}"></div>
+      </div>
+      <div class="field" style="background:var(--paper-2);padding:10px;border-radius:8px;font-size:12px;color:#6b6248;">
+        المدفوع حتى الآن: ${fmt(paidTotal)} ${CUR[g.currency]} · قيمة الأقساط غير المسددة ستتحدث بعد الحفظ.
+      </div>
+      <p style="font-size:12px;color:#6b6248;margin:0 0 10px;">التعديل يطبق على الأقساط غير المسددة فقط. الأقساط المسددة تحتفظ بقيمتها وسجل السداد. لا يمكن تقليل العدد إلى أقل من آخر قسط تم سداده.</p>
+      <div class="error-msg" id="gEditErr"></div>
       <div class="sheet-actions">
         <button class="ghost" onclick="closeModal()">إلغاء</button>
-        <button class="primary" onclick="saveGamRename(${id})">حفظ</button>
+        <button class="primary" onclick="saveGamEdit(${id})">حفظ التعديلات</button>
       </div>
     </div>
   </div>`;
 }
 
-async function saveGamRename(id){
-  const name = document.getElementById('gRenameInput').value.trim();
-  const err = document.getElementById('gRenameErr');
-  if(!name){ err.textContent='الاسم مطلوب'; err.style.display='block'; return; }
+async function saveGamEdit(id){
+  const name = document.getElementById('gEditName').value.trim();
+  const months = parseInt(document.getElementById('gEditMonths').value);
+  const monthlyAmount = parseFloat(document.getElementById('gEditAmount').value);
+  const err = document.getElementById('gEditErr');
+  if(!name || !Number.isInteger(months) || months < 1 || !Number.isFinite(monthlyAmount) || monthlyAmount <= 0){
+    err.textContent = 'من فضلك أدخل الاسم وعدد الأقساط وقيمة قسط صحيحة.';
+    err.style.display = 'block';
+    return;
+  }
   try{
-    const sortOrder = parseInt(document.getElementById('gRenameSort').value) || 0;
-    await api('gam3eyas', { method:'PUT', body:{ id, name, sortOrder } });
+    const g = state.gam3eyas.find(x=>x.id===id);
+    await api('gam3eyas', {method:'PUT', body:{id, name, months, monthlyAmount, sortOrder:Number(g.sort_order)||0}});
     closeModal();
     await loadState();
-  }catch(e){ err.textContent = e.message; err.style.display='block'; }
+  }catch(e){
+    err.textContent = e.message;
+    err.style.display = 'block';
+  }
 }
-
 function openIndForm(){
   const sec = currentSection();
   document.getElementById('modalRoot').innerHTML = `
