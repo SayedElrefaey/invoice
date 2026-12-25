@@ -376,7 +376,7 @@ function renderGam(sec){
         <div class="card-head">
           <div>
             <div class="card-title">${esc(g.name)}</div>
-            <div class="card-meta">تبدأ ${formatDate(new Date(g.start_date))} · ${g.months} دفعة${Number(g.interval_months)>1?' · كل '+g.interval_months+' شهور':''}</div>
+            <div class="card-meta">تبدأ ${formatDate(new Date(g.start_date))} · ${g.months} قسط · ${Number(g.interval_months)===0?'أسبوعي':Number(g.interval_months)===1?'شهري':'كل '+g.interval_months+' شهور'}</div>
           </div>
           <span class="badge">${CUR[g.currency]}</span>
         </div>
@@ -748,13 +748,14 @@ function openGamEdit(id){
   if(!g) return;
   const paidTotal = g.schedule.filter(s=>Number(s.paid)===1).reduce((a,s)=>a+Number(s.amount),0);
   const paidCount = g.schedule.filter(s=>Number(s.paid)===1).length;
+  const paidMaxIndex = g.schedule.filter(s=>Number(s.paid)===1).reduce((max,s)=>Math.max(max,Number(s.month_idx)||0),0);
   document.getElementById('modalRoot').innerHTML = `
   <div class="overlay" onclick="if(event.target===this) closeModal()">
     <div class="sheet">
       <h3>تعديل بيانات الجمعية</h3>
       <div class="field"><label>اسم الجمعية</label><input id="gEditName" value="${esc(g.name)}"></div>
       <div class="field-row">
-        <div class="field"><label>عدد الأقساط</label><input id="gEditMonths" type="number" min="${Math.max(1,paidCount)}" value="${Number(g.months)}"></div>
+        <div class="field"><label>عدد الأقساط</label><input id="gEditMonths" type="number" min="${Math.max(1,paidMaxIndex)}" value="${Number(g.months)}"></div>
         <div class="field"><label>قيمة القسط</label><input id="gEditAmount" type="number" min="0.01" step="0.01" value="${Number(g.monthly_amount)}"></div>
       </div>
       <div class="field" style="background:var(--paper-2);padding:10px;border-radius:8px;font-size:12px;color:#6b6248;">
